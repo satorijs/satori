@@ -82,10 +82,13 @@ export class QQGuildMessageEncoder extends MessageEncoder<QQGuildBot> {
           this.retry = true
           await this.resolveFile(null, true)
           await this.flush()
-        }
-        if (useFormData) {
+        } else {
           this.bot.ctx.logger.warn(`POST ${endpoint} response: %o, trace id: %s`, body, e.response.headers.get('x-tps-trace-id'))
+          this.errors.push(e)
         }
+      } else {
+        this.bot.ctx.logger.warn(`POST ${endpoint} failed`, e)
+        this.errors.push(e)
       }
     }
 
@@ -278,6 +281,8 @@ export class QQMessageEncoder extends MessageEncoder<QQBot> {
           this.bot.ctx.logger.warn('%s retry message sending', this.session.cid)
           this.retry = true
           await send()
+        } else if (e.response) {
+          this.bot.ctx.logger.warn('%s send message failed: %o, trace id: %s', this.session.cid, body, e.response.headers.get('x-tps-trace-id'))
         }
       }
     }
@@ -341,7 +346,9 @@ export class QQMessageEncoder extends MessageEncoder<QQBot> {
       if (!this.retry && this.bot.config.retryWhen.includes(body?.code)) {
         this.bot.ctx.logger.warn('%s retry message sending', this.session.cid)
         this.retry = true
-        await this.sendFile(type, attrs)
+        res = await this.sendFile(type, attrs)
+      } else if (e.response) {
+        this.bot.ctx.logger.warn('%s send file failed: %o, trace id: %s', this.session.cid, body, e.response.headers.get('x-tps-trace-id'))
       }
     }
     this.retry = false
