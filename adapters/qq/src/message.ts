@@ -200,13 +200,14 @@ export class QQMessageEncoder extends MessageEncoder<QQBot> {
   private passiveSeq: number
   private passiveEventId: string
   private useMarkdown = false
+  private markdownImages: string[] = []
   private rows: QQ.Button[][] = []
   private attachedFile: QQ.Message.File.Response
   private retry = false
 
   // 先图后文
   async flush() {
-    if (!this.content.trim() && !this.rows.flat().length && !this.attachedFile) return
+    if (!this.content.trim() && !this.rows.flat().length && !this.attachedFile && !this.markdownImages.length) return
     this.trimButtons()
     let msg_id: string, msg_seq: number, event_id: string
     if (this.options?.session?.messageId && Date.now() - this.options.session.timestamp < MSG_TIMEOUT) {
@@ -235,8 +236,9 @@ export class QQMessageEncoder extends MessageEncoder<QQBot> {
     if (this.useMarkdown) {
       data.msg_type = QQ.Message.Type.MARKDOWN
       delete data.content
+      const markdown = escapeMarkdown(this.content) + this.markdownImages.join('')
       data.markdown = {
-        content: escapeMarkdown(this.content) || ' ',
+        content: markdown || ' ',
       }
       if (this.rows.length) {
         data.keyboard = {
@@ -401,7 +403,15 @@ export class QQMessageEncoder extends MessageEncoder<QQBot> {
     } else if ((type === 'img' || type === 'image') && (attrs.src || attrs.url)) {
       await this.flush()
       const data = await this.sendFile(type, attrs)
-      if (data) this.attachedFile = data
+      const width = Number(attrs.width)
+      const height = Number(attrs.height)
+      if (data && Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0) {
+        // Markdown image with explicit dimensions; the plain media message always renders at intrinsic size.
+        this.useMarkdown = true
+        this.markdownImages.push(`![image #${width}px #${height}px](qqbot-media://${data.file_info}) `)
+      } else if (data) {
+        this.attachedFile = data
+      }
     } else if (type === 'video' && (attrs.src || attrs.url)) {
       await this.flush()
       const data = await this.sendFile(type, attrs)
