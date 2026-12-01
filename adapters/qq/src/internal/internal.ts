@@ -41,7 +41,7 @@ export class Internal {
               return data
             } catch (error) {
               if (!http.isError(error) || !error.response) throw error
-              const body = await decode(error.response).catch(() => null)
+              const body = await decode(error.response.clone()).catch(() => null)
               this.bot.ctx.logger.debug(`${method} ${url} response: %o, trace id: %s`, body, error.response.headers.get('x-tps-trace-id'))
               throw error
             }
