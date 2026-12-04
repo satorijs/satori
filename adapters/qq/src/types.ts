@@ -1347,6 +1347,7 @@ export interface UserMessage {
     id: string
     member_openid: string
     member_role?: 'owner' | 'admin' | 'member'
+    member_nickname?: string
     username?: string
     union_openid: string
     bot?: boolean
