@@ -309,7 +309,8 @@ export class QQMessageEncoder<C extends Context = Context> extends MessageEncode
   }
 
   async flush() {
-    if (!this.content.trim() && !this.keyboardRows.flat().length && !this.promptRows.flat().length && !this.attachedFile && !this.ark) {
+    // 流式帧即使内容为空也必须发送，否则结束帧（done）会被丢弃，消息将一直停留在生成中。
+    if (!this.content.trim() && !this.stream && !this.keyboardRows.flat().length && !this.promptRows.flat().length && !this.attachedFile && !this.ark) {
       this.reset() // eg: <><qq:markdown></qq:markdown><image ...></>
       return
     }
@@ -814,7 +815,8 @@ export class QQMessageEncoder<C extends Context = Context> extends MessageEncode
           || true // 整条流式消息 content_type 必须相同，使用 markdown 可以部分兼容 text。
           ? QQ.Message.Stream.ContentType.MARKDOWN
           : QQ.Message.Stream.ContentType.TEXT,
-        content_raw: this.content,
+        // 结束帧必须真实发出，空内容时也要给一个最小收尾内容（否则 QQ 会超时回滚整条流式消息）。
+        content_raw: this.content || '\n',
         stream_msg_id: this.session.streamId,
         msg_seq: this.session.seq,
       }
