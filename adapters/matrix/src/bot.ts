@@ -144,10 +144,10 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
     // dispatch invitations
     if (!sync?.rooms?.invite) return
     setTimeout(() => Object.entries(sync.rooms.invite).forEach(([roomId, room]) => {
-      const event = room.invite_state.events.find(event =>
-        event.type === 'm.room.member' && (event.content as Matrix.M_ROOM_MEMBER).membership === 'invite')
-      event.room_id = roomId
-      dispatchSession(this, event)
+      const event = room.invite_state?.events?.find(event =>
+        event.type === 'm.room.member' && event.state_key === this.userId
+        && (event.content as Matrix.M_ROOM_MEMBER).membership === 'invite')
+      if (event) dispatchSession(this, { ...event, room_id: roomId })
     }))
   }
 
@@ -233,8 +233,8 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   // will be called after m.room.member received
   async syncRooms() {
     const sync = await this.internal.sync(true)
-    if (!sync?.rooms?.join) return
-    this.rooms = Object.keys(sync.rooms.join)
+    if (!sync) return
+    this.rooms = Object.keys(sync.rooms?.join ?? {})
     return sync
   }
 }
