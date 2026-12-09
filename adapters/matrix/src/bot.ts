@@ -4,7 +4,7 @@ import {} from '@cordisjs/plugin-logger'
 import { Response } from '@cordisjs/plugin-server'
 import { MatrixMessageEncoder } from './message'
 import * as Matrix from './types'
-import { adaptMessage, decodeUser, dispatchSession, downloadFile } from './utils'
+import { adaptMessage, decodeUser, dispatchSession, downloadFile, getMemberDisplayNames } from './utils'
 import z from 'schemastery'
 
 @Inject('http')
@@ -20,6 +20,7 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   internal: Matrix.Internal
 
   private txnId: string = null
+  private memberDisplayNames = new Map<string, Map<string, string>>()
 
   constructor(ctx: Context, config: MatrixBot.Config) {
     super(ctx, config, 'matrix')
@@ -234,8 +235,14 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   async syncRooms() {
     const sync = await this.internal.sync(true)
     if (!sync) return
-    this.rooms = Object.keys(sync.rooms?.join ?? {})
+    const joined = Object.entries(sync.rooms?.join ?? {})
+    this.rooms = joined.map(([id]) => id)
+    this.memberDisplayNames = new Map(joined.map(([id, room]) => [id, getMemberDisplayNames(room)]))
     return sync
+  }
+
+  getMemberDisplayName(roomId: string, userId: string) {
+    return this.memberDisplayNames.get(roomId)?.get(userId) ?? userId
   }
 }
 
