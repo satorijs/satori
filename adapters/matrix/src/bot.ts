@@ -4,7 +4,7 @@ import {} from '@cordisjs/plugin-logger'
 import { Response } from '@cordisjs/plugin-server'
 import { MatrixMessageEncoder } from './message'
 import * as Matrix from './types'
-import { adaptMessage, decodeUser, dispatchSession, downloadFile } from './utils'
+import { adaptMessage, decodeUser, dispatchSession, downloadFile, getMemberDisplayNames } from './utils'
 import z from 'schemastery'
 
 @Inject('http')
@@ -20,12 +20,15 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   internal: Matrix.Internal
 
   private txnId: string = null
+  private memberDisplayNames = new Map<string, Map<string, string>>()
 
   constructor(ctx: Context, config: MatrixBot.Config) {
     super(ctx, config, 'matrix')
     this.id = config.id
-    this.user.id = `@${this.id}:${this.config.host}`
-    this.user.name = config.name || this.id
+    this.user = {
+      id: `@${this.id}:${config.host}`,
+      name: config.name || this.id,
+    }
     this.endpoint = (config.endpoint || `https://${config.host}`) + '/_matrix'
     this.internal = new Matrix.Internal(this)
   }
@@ -112,8 +115,15 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
     let user: Matrix.User
     try {
       user = await this.internal.register(this.id, this.config.asToken)
-    } catch (e) {
-      if (e.response.status !== 400 && e.data.errcode !== 'M_USER_IN_USE') throw e
+    } catch (error) {
+      if (!this.ctx.http.isError(error) || !error.response) throw error
+      const { response } = error
+      const body = await response.clone().json().catch(() => null)
+      const errcode = body?.errcode
+      if (response.status !== 400 || errcode !== 'M_USER_IN_USE') {
+        const code = typeof errcode === 'string' && /^M_[A-Z0-9_]+$/.test(errcode) ? ` ${errcode}` : ''
+        throw new Error(`Matrix registration failed (HTTP ${response.status}${code})`, { cause: error })
+      }
     }
     if (!user) user = await this.internal.login(this.id, this.config.asToken)
     this.http = this.ctx.http.extend({
@@ -135,10 +145,10 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
     // dispatch invitations
     if (!sync?.rooms?.invite) return
     setTimeout(() => Object.entries(sync.rooms.invite).forEach(([roomId, room]) => {
-      const event = room.invite_state.events.find(event =>
-        event.type === 'm.room.member' && (event.content as Matrix.M_ROOM_MEMBER).membership === 'invite')
-      event.room_id = roomId
-      dispatchSession(this, event)
+      const event = room.invite_state?.events?.find(event =>
+        event.type === 'm.room.member' && event.state_key === this.userId
+        && (event.content as Matrix.M_ROOM_MEMBER).membership === 'invite')
+      if (event) dispatchSession(this, { ...event, room_id: roomId })
     }))
   }
 
@@ -224,9 +234,15 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   // will be called after m.room.member received
   async syncRooms() {
     const sync = await this.internal.sync(true)
-    if (!sync?.rooms?.join) return
-    this.rooms = Object.keys(sync.rooms.join)
+    if (!sync) return
+    const joined = Object.entries(sync.rooms?.join ?? {})
+    this.rooms = joined.map(([id]) => id)
+    this.memberDisplayNames = new Map(joined.map(([id, room]) => [id, getMemberDisplayNames(room)]))
     return sync
+  }
+
+  getMemberDisplayName(roomId: string, userId: string) {
+    return this.memberDisplayNames.get(roomId)?.get(userId) ?? userId
   }
 }
 

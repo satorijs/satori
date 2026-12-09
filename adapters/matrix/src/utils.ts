@@ -23,6 +23,27 @@ export const decodeUser = (data: Matrix.Profile, id: string): Universal.User => 
   avatar: data.avatar_url,
 })
 
+export function getMemberDisplayNames(room: Matrix.JoinedRoom) {
+  const names = new Map<string, string>()
+  const events = [...(room.state?.events ?? []), ...(room.timeline?.events ?? [])]
+  for (const event of events) {
+    if (event.type !== 'm.room.member' || !event.state_key) continue
+    const { displayname, membership } = (event.content as Matrix.M_ROOM_MEMBER) ?? {}
+    if ((membership === 'join' || membership === 'invite') && typeof displayname === 'string' && displayname) {
+      names.set(event.state_key, displayname)
+    } else {
+      names.delete(event.state_key)
+    }
+  }
+
+  const counts = new Map<string, number>()
+  for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1)
+  for (const [id, name] of names) {
+    if (counts.get(name) > 1) names.set(id, `${name} (${id})`)
+  }
+  return names
+}
+
 export async function adaptMessage(
   bot: MatrixBot,
   data: Matrix.ClientEvent,
@@ -68,6 +89,7 @@ export async function adaptMessage(
   }
   payload.user = {
     id: data.sender,
+    name: bot.getMemberDisplayName(data.room_id, data.sender),
   }
   payload.member = {}
   return message
