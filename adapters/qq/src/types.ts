@@ -352,6 +352,8 @@ export namespace Message {
     ARK = 3,
     EMBED = 4,
     MEDIA = 7,
+    PARALLEL = 101,
+    FORWARD = 102,
     QUOTE = 103,
   }
   export interface Ark {
@@ -367,8 +369,8 @@ export namespace Message {
     obj?: ArkObj[]
   }
   export interface ArkObj {
-    /** ark objkv 列表 */
-    objKv: ArkObjKv[]
+    /** ark obj_kv 列表 */
+    obj_kv: ArkObjKv[]
   }
   export interface ArkObjKv {
     key: string
@@ -429,6 +431,7 @@ export namespace Message {
   }
   export namespace Stream {
     export enum InputMode {
+      APPEND = 'append',
       REPLACE = 'replace',
     }
     export enum InputState {
@@ -437,6 +440,7 @@ export namespace Message {
       DONE = 10,
     }
     export enum ContentType {
+      TEXT = 'text',
       MARKDOWN = 'markdown',
     }
     export interface Request {
@@ -449,15 +453,17 @@ export namespace Message {
       /** markdown 内容 */
       content_raw: string
       /** 事件 ID */
-      event_id: string
+      event_id?: string
       /** 原始消息 ID */
-      msg_id: string
+      msg_id?: string
       /** 流式消息 ID，首次发送后返回，后续分片需携带 */
       stream_msg_id?: string
       /** 递增序号 */
       msg_seq: number
       /** 同一条流式会话内的发送索引，从 0 开始，每次发送前递增；新流式会话重新从 0 开始 */
       index: number
+      /** 是否为召回消息。true 时不校验 msg_id/event_id 有效期 */
+      is_weakup?: boolean
     }
   }
   export interface Request {
