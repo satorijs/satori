@@ -24,8 +24,10 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   constructor(ctx: Context, config: MatrixBot.Config) {
     super(ctx, config, 'matrix')
     this.id = config.id
-    this.user.id = `@${this.id}:${this.config.host}`
-    this.user.name = config.name || this.id
+    this.user = {
+      id: `@${this.id}:${config.host}`,
+      name: config.name || this.id,
+    }
     this.endpoint = (config.endpoint || `https://${config.host}`) + '/_matrix'
     this.internal = new Matrix.Internal(this)
   }
