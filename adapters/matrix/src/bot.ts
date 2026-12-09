@@ -114,8 +114,15 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
     let user: Matrix.User
     try {
       user = await this.internal.register(this.id, this.config.asToken)
-    } catch (e) {
-      if (e.response.status !== 400 && e.data.errcode !== 'M_USER_IN_USE') throw e
+    } catch (error) {
+      if (!this.ctx.http.isError(error) || !error.response) throw error
+      const { response } = error
+      const body = await response.clone().json().catch(() => null)
+      const errcode = body?.errcode
+      if (response.status !== 400 || errcode !== 'M_USER_IN_USE') {
+        const code = typeof errcode === 'string' && /^M_[A-Z0-9_]+$/.test(errcode) ? ` ${errcode}` : ''
+        throw new Error(`Matrix registration failed (HTTP ${response.status}${code})`, { cause: error })
+      }
     }
     if (!user) user = await this.internal.login(this.id, this.config.asToken)
     this.http = this.ctx.http.extend({
