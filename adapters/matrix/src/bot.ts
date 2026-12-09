@@ -20,6 +20,7 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   internal: Matrix.Internal
 
   private txnId: string = null
+  private disposePresence?: () => void
 
   constructor(ctx: Context, config: MatrixBot.Config) {
     super(ctx, config, 'matrix')
@@ -70,10 +71,43 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
     try {
       await this.initialize()
       this.online()
+      this.startPresenceUpdates()
     } catch (e) {
       this.ctx.logger.error('failed to initialize', e)
       throw e
     }
+  }
+
+  async disconnect() {
+    this.disposePresence?.()
+    this.disposePresence = undefined
+  }
+
+  private startPresenceUpdates() {
+    if (!this.config.keepOnline) return
+    this.disposePresence?.()
+    this.disposePresence = this.ctx.effect(() => {
+      let stopped = false
+      let timer: ReturnType<typeof setTimeout>
+      let request: AbortController | undefined
+      const refresh = async () => {
+        request = new AbortController()
+        try {
+          await this.internal.setOnline(request.signal)
+        } catch (error) {
+          if (!stopped) this.ctx.logger.debug('failed to refresh presence', error)
+        } finally {
+          request = undefined
+          if (!stopped) timer = setTimeout(refresh, 20_000)
+        }
+      }
+      refresh()
+      return () => {
+        stopped = true
+        clearTimeout(timer)
+        request?.abort()
+      }
+    }, 'matrix.presence')
   }
 
   private transactions(body: any, res: Response, txnId: string) {
@@ -249,6 +283,7 @@ export namespace MatrixBot {
     host?: string
     path?: string
     endpoint?: string
+    keepOnline?: boolean
   }
 
   export const Config: z<Config> = z.object({
@@ -260,6 +295,7 @@ export namespace MatrixBot {
     asToken: z.string().description('as_token').role('secret').required(),
     endpoint: z.string().description('Matrix Homeserver 地址。默认为 `https://{host}`。'),
     path: z.string().description('Matrix Application Service 的路径。默认为 `/matrix`。').default('/matrix'),
+    keepOnline: z.boolean().description('连接期间定期刷新机器人在 Matrix 上的在线状态。').default(false),
     ...omit(HTTP.Config.dict, ['baseUrl']),
   })
 }

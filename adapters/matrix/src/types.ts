@@ -588,6 +588,11 @@ export class Internal {
     })
   }
 
+  async setOnline(signal: AbortSignal): Promise<void> {
+    const userId = encodeURIComponent(this.bot.userId)
+    await this.bot.http.put(`/client/v3/presence/${userId}/status`, { presence: 'online' }, { signal, timeout: 10000 })
+  }
+
   async getState(roomId: string): Promise<ClientEvent[]> {
     return await this.bot.http.get(`/client/v3/rooms/${roomId}/state`)
   }
