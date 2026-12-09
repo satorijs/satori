@@ -104,6 +104,9 @@ export function decodeGroupMessage(
   payload: Universal.MessageLike = message,
 ) {
   message.id = data.id
+  // 引用消息的内容里，被引用者的 @ 会出现两次。
+  if (data.message_type === QQ.Message.Type.QUOTE)
+    data.content = data.content.replace(/^(<@[0-9a-fA-F]{32}>) \1/, '$1')
   const attachedFace = new Set<number>() // attachments 下标
   if (data.msg_elements?.length && data.content[0] === ' ') data.content = data.content.slice(1)
   message.elements = decodeGroupMessageContent(data.content, data.attachments ?? [], attachedFace)
@@ -138,6 +141,7 @@ export function decodeGroupMessage(
         nick: data.msg_elements[0].author?.username,
       },
       elements: quoted,
+      content: quoted.join(''),
     }
   }
   message.content = message.elements.join('')
@@ -151,7 +155,13 @@ export function decodeGroupMessage(
   payload.guild = data.group_id && { id: data.group_id }
   payload.user = { id: data.author.id, avatar: `https://q.qlogo.cn/qqapp/${bot.config.id}/${data.author.id}/640` }
   if (data.author.username) payload.user.name = data.author.username
-  if (data.author.member_role) payload.member = { roles: [{ id: data.author.member_role }] }
+  if (data.author.member_role || data.author.member_nickname) {
+    payload.member ??= {}
+    if (data.author.member_role)
+      payload.member.roles = [{ id: data.author.member_role }]
+    if (data.author.member_nickname)
+      payload.member.nick = data.author.member_nickname
+  }
   return message
 }
 
