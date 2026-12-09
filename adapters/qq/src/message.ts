@@ -364,11 +364,12 @@ export class QQMessageEncoder<C extends Context = Context> extends MessageEncode
       }
     } catch (e) {
       if (!this.bot.http.isError(e)) throw e
+      this.bot.logger.error(e.response.data)
       this.errors.push(e)
       if (!this.retry && this.bot.config.retryWhen.includes(e.response.data.code)) {
         this.bot.logger.warn('%s retry message sending', this.session.cid)
         this.retry = true
-        await this.sendFile(type, attrs)
+        return await this.sendFile(type, attrs)
       }
     }
     this.retry = false
