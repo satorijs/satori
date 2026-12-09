@@ -4,9 +4,15 @@ import { QQBot } from './bot'
 import { QQGuildBot } from './bot/guild'
 import crypto from 'crypto'
 
-export const escapeMarkdown = (val: string) =>
-  val
-    .replace(/([\\`*_[\*_~`\]\-(#!>])/g, '\\$&')
+export const escapeMarkdown = (value: string, before = '') => {
+  value = value.replaceAll(/[\\`*_!|>]|(?<=\])\(|^[#+-]|(?<=^\d+)\./gm, '\\$&')
+  // 跨文本节点的上下文：前文以 "]"、换行或行号结尾时，当前片段开头的特殊字符也要转义。
+  if (before.match(/\n\d+$/) && value.startsWith('.')
+    || before.endsWith(']') && value.startsWith('(')
+    || before.endsWith('\n') && '#+-'.includes(value[0]))
+    value = '\\' + value
+  return value
+}
 
 export class QQGuildMessageEncoder<C extends Context = Context> extends MessageEncoder<C, QQGuildBot<C>> {
   private content: string = ''
@@ -470,7 +476,7 @@ export class QQMessageEncoder<C extends Context = Context> extends MessageEncode
       await this.flush()
     }
     if (!this.useMarkdown) {
-      this.content = escapeMarkdown(this.content)
+      this.content = escapeMarkdown(this.content, '')
       this.useMarkdown = true
     }
   }
@@ -479,7 +485,7 @@ export class QQMessageEncoder<C extends Context = Context> extends MessageEncode
     const { type, attrs, children } = element
     if (type === 'text') {
       this.content += this.useMarkdown && !this.inMarkdown
-        ? escapeMarkdown(attrs.content) : attrs.content
+        ? escapeMarkdown(attrs.content, this.content) : attrs.content
     } else if (type === 'passive') {
       if (attrs.messageId) this.passiveId = attrs.messageId
       if (attrs.seq) this.passiveSeq = Number(attrs.seq)
