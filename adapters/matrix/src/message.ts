@@ -1,4 +1,4 @@
-import { Context, MessageEncoder, Universal } from '@satorijs/core'
+import { MessageEncoder } from '@satorijs/core'
 import { Element } from '@satorijs/element'
 import {} from '@cordisjs/plugin-http'
 import { MatrixBot } from './bot'
@@ -6,18 +6,18 @@ import { downloadFile } from './utils'
 
 export class MatrixMessageEncoder extends MessageEncoder<MatrixBot> {
   private buffer: string = ''
-  private reply: Universal.Message = null
+  private replyId?: string
 
   async sendMedia(url: string, mediaType: 'file' | 'image' | 'video' | 'audio') {
     try {
       const session = this.bot.session(this.session)
       const { data, filename, type } = await downloadFile(this.bot.ctx.http, url)
       const id = await this.bot.internal.sendMediaMessage(
-        this.channelId, mediaType, Buffer.from(data), this.reply?.id, type, filename,
+        this.channelId, mediaType, Buffer.from(data), this.replyId, type, filename,
       )
       session.messageId = id
       this.results.push(session.event.message)
-      this.reply = null
+      this.replyId = undefined
     } catch (e) {
       this.errors.push(e)
     }
@@ -27,16 +27,13 @@ export class MatrixMessageEncoder extends MessageEncoder<MatrixBot> {
     if (!this.buffer) return
     try {
       const session = this.bot.session(this.session)
-      if (this.reply) {
-        this.buffer = `> <${this.reply.user.id}> ${this.reply.content}\n\n` + this.buffer
-      }
       const id = await this.bot.internal.sendTextMessage(
-        this.channelId, this.buffer, this.reply?.id,
+        this.channelId, this.buffer, this.replyId,
       )
       session.messageId = id
       this.results.push(session.event.message)
       this.buffer = ''
-      this.reply = null
+      this.replyId = undefined
     } catch (e) {
       this.errors.push(e)
     }
@@ -89,7 +86,7 @@ export class MatrixMessageEncoder extends MessageEncoder<MatrixBot> {
       const matrixType = type === 'record' ? 'audio' : type === 'img' ? 'image' : type
       await this.sendMedia(attrs.src || attrs.url, matrixType)
     } else if (type === 'quote') {
-      this.reply = await this.bot.getMessage(this.channelId, attrs.id)
+      this.replyId = attrs.id
     } else if (type === 'message') {
       await this.flush()
       await this.render(children, true)
