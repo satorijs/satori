@@ -490,10 +490,14 @@ export class Internal {
     return (await this.bot.http.post(`/media/v3/upload?filename=${filename}`, buffer, { headers })).content_uri
   }
 
-  async sendTextMessage(roomId: string, content: string, reply?: string): Promise<string> {
+  async sendTextMessage(roomId: string, content: string, reply?: string, formatted?: string): Promise<string> {
     const eventContent: M_TEXT = {
       msgtype: 'm.text',
       body: content,
+    }
+    if (formatted !== undefined) {
+      eventContent.format = 'org.matrix.custom.html'
+      eventContent.formatted_body = formatted
     }
     if (reply) eventContent['m.relates_to'] = { 'm.in_reply_to': { 'event_id': reply } }
     const response = await this.bot.http.put(
