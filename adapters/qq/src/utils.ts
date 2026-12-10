@@ -1,8 +1,25 @@
-import { Bot, Context, Session, Universal } from '@satorijs/core'
+import { Bot, Session, Universal } from '@satorijs/core'
 import { at, audio, file, image, parse, text, transform, unescape, video } from '@satorijs/element'
 import { HTTP } from '@cordisjs/plugin-http'
 import * as QQ from './types'
 import { QQBot } from './bot'
+
+const groupDisplayNames = new WeakMap<QQBot['config'], Map<string, string>>()
+
+function getGroupDisplayName(bot: QQBot, groupId: string, user: QQ.UserMessage['author']) {
+  const name = user.member_nickname?.trim() || user.username?.trim()
+  if (!groupId) return name
+
+  // Cordis can wrap the same bot in different proxies depending on the caller.
+  let names = groupDisplayNames.get(bot.config)
+  const key = JSON.stringify([groupId, user.id])
+  if (!name) return names?.get(key)
+  if (!names) groupDisplayNames.set(bot.config, names = new Map())
+  names.delete(key)
+  names.set(key, name)
+  if (names.size > 1000) names.delete(names.keys().next().value)
+  return name
+}
 
 export async function downloadFile(http: HTTP, url: string) {
   const response = await http(url)
@@ -54,8 +71,17 @@ export function decodeGroupMessage(
   payload: Universal.MessageLike = message,
 ) {
   message.id = data.id
-  message.elements = []
-  if (data.content.length) message.elements.push(text(data.content))
+  getGroupDisplayName(bot, data.group_id, data.author)
+  const mentions = new Map<string, ReturnType<typeof at>>()
+  for (const mention of data.mentions ?? []) {
+    if (mention.scope !== 'single') continue
+    const name = getGroupDisplayName(bot, data.group_id, mention) || (mention.is_you ? bot.user?.name : undefined)
+    mentions.set(`<@${mention.id}>`, at(mention.is_you ? bot.selfId : mention.id, { name }))
+  }
+  const parts = mentions.size ? data.content.split(/(<@[0-9a-fA-F]{32}>)/g) : [data.content]
+  message.elements = parts
+    .filter(Boolean)
+    .map(part => mentions.get(part) ?? text(part))
   for (const attachment of (data.attachments ?? [])) {
     if (attachment.content_type === 'file') {
       message.elements.push(file(attachment.url, {
@@ -190,7 +216,10 @@ export async function adaptSession(bot: QQBot, input: QQ.DispatchPayload) {
     session.isDirect = false
     decodeGroupMessage(bot, input.d, session.event.message = {}, session.event)
     session.channelId = session.guildId
-    session.elements.unshift(at(session.selfId))
+    const first = session.elements[0]
+    if (first?.type !== 'at' || first.attrs.id !== session.selfId) {
+      session.elements.unshift(at(session.selfId, { name: bot.user?.name }))
+    }
   } else if (input.t === 'C2C_MESSAGE_CREATE') {
     session.type = 'message'
     session.isDirect = true
