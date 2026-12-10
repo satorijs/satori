@@ -1228,11 +1228,17 @@ export interface UserMessage {
   id: string
   author: {
     id: string
+    member_nickname?: string
+    username?: string
   }
   content: string
   timestamp: string
   group_id: string
   attachments?: Attachment[] // not listed in document?
+  mentions?: (
+    | ({ scope: 'single'; is_you: boolean } & UserMessage['author'])
+    | { scope: 'all'; is_you: boolean }
+  )[]
 }
 
 export enum ChatType {
