@@ -1,10 +1,12 @@
 import { Bot, Context, Inject, omit, Universal } from '@satorijs/core'
+import type { Fragment } from '@satorijs/element'
 import { HTTP } from '@cordisjs/plugin-http'
 import {} from '@cordisjs/plugin-logger'
 import { Response } from '@cordisjs/plugin-server'
 import { MatrixMessageEncoder } from './message'
 import * as Matrix from './types'
 import { adaptMessage, decodeUser, dispatchSession, downloadFile } from './utils'
+import { VirtualAuthor, virtualUser, VirtualUsers } from './virtual-user'
 import z from 'schemastery'
 
 @Inject('http')
@@ -20,6 +22,7 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   internal: Matrix.Internal
 
   private txnId: string = null
+  private virtualUsers = new VirtualUsers(this)
 
   constructor(ctx: Context, config: MatrixBot.Config) {
     super(ctx, config, 'matrix')
@@ -81,6 +84,7 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
     if (txnId === this.txnId) return
     this.txnId = txnId
     for (const event of events) {
+      if (event.type === 'm.room.message' && this.isVirtualUser(event.sender)) continue
       const inRoom = this.userId !== event.sender && this.rooms.includes(event.room_id)
       const isInvite = event.type === 'm.room.member'
         && (event.content as Matrix.M_ROOM_MEMBER).membership === 'invite'
@@ -145,6 +149,27 @@ export class MatrixBot extends Bot<MatrixBot.Config> {
   async getMessage(channelId: string, messageId: string) {
     const event = await this.internal.getEvent(channelId, messageId)
     return await adaptMessage(this, event)
+  }
+
+  isVirtualUser(userId: string) {
+    return this.virtualUsers.owns(userId)
+  }
+
+  async sendAs(channelId: string, content: Fragment, author: VirtualAuthor): Promise<string[] | undefined> {
+    let internal: Matrix.Internal | undefined
+    try {
+      internal = await this.virtualUsers.prepare(channelId, author)
+    } catch {
+      this.ctx.logger.warn('Could not prepare a Matrix virtual user in room %s', channelId)
+    }
+    if (!internal) return
+    const options: NonNullable<Parameters<MatrixBot['sendMessage']>[3]> & { [virtualUser]: Matrix.Internal } = { [virtualUser]: internal }
+    try {
+      return await this.sendMessage(channelId, content, undefined, options)
+    } catch (error) {
+      this.virtualUsers.forgetRoom(internal, channelId)
+      throw error
+    }
   }
 
   async deleteMessage(channelId: string, messageId: string) {
@@ -240,6 +265,7 @@ export namespace MatrixBot {
     host?: string
     path?: string
     endpoint?: string
+    virtualUserPrefix?: string
   }
 
   export const Config: z<Config> = z.object({
@@ -251,6 +277,7 @@ export namespace MatrixBot {
     asToken: z.string().description('as_token').role('secret').required(),
     endpoint: z.string().description('Matrix Homeserver 地址。默认为 `https://{host}`。'),
     path: z.string().description('Matrix Application Service 的路径。默认为 `/matrix`。').default('/matrix'),
+    virtualUserPrefix: z.string().description('应用服务为虚拟用户预留的本地用户名开头。'),
     ...omit(HTTP.Config.dict, ['baseUrl']),
   })
 }

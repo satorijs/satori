@@ -1,4 +1,5 @@
 import imageSize from 'image-size'
+import { randomUUID } from 'node:crypto'
 import { Dict } from '@satorijs/core'
 import {} from '@cordisjs/plugin-http'
 import { MatrixBot } from './bot'
@@ -482,12 +483,26 @@ export interface M_REACTION extends EventContent {
 export class Internal {
   private txnId = Math.round(Math.random() * 1000)
 
-  constructor(public bot: MatrixBot) {}
+  constructor(public bot: MatrixBot, private user?: { id: string; http: MatrixBot['http'] }) {}
+
+  private get http() {
+    return this.user?.http ?? this.bot.http
+  }
+
+  private route(path: string) {
+    if (!this.user) return path
+    return `${path}${path.includes('?') ? '&' : '?'}user_id=${encodeURIComponent(this.user.id)}`
+  }
+
+  private sendMessage(roomId: string, event: M_ROOM_MESSAGE) {
+    const txnId = this.user ? randomUUID() : this.txnId++
+    return this.http.put(this.route(`/client/v3/rooms/${roomId}/send/m.room.message/${txnId}`), event)
+  }
 
   async uploadFile(filename: string, buffer: Buffer, mimetype?: string): Promise<string> {
     const headers = {}
     if (mimetype) headers['content-type'] = mimetype
-    return (await this.bot.http.post(`/media/v3/upload?filename=${filename}`, buffer, { headers })).content_uri
+    return (await this.http.post(this.route(`/media/v3/upload?filename=${encodeURIComponent(filename)}`), buffer, { headers })).content_uri
   }
 
   async sendTextMessage(roomId: string, content: string, reply?: string): Promise<string> {
@@ -496,8 +511,7 @@ export class Internal {
       body: content,
     }
     if (reply) eventContent['m.relates_to'] = { 'm.in_reply_to': { 'event_id': reply } }
-    const response = await this.bot.http.put(
-      `/client/v3/rooms/${roomId}/send/m.room.message/${this.txnId++}`, eventContent)
+    const response = await this.sendMessage(roomId, eventContent)
     return response.event_id
   }
 
@@ -516,15 +530,14 @@ export class Internal {
         mimetype,
       }
     }
-    const eventContent = {
+    const eventContent: M_ROOM_MESSAGE & Pick<M_IMAGE, 'url' | 'info'> = {
       msgtype: `m.${type}`,
       body: filename,
       url: uri,
       info,
     }
     if (reply) eventContent['m.relates_to'] = { 'm.in_reply_to': { 'event_id': reply } }
-    const response = await this.bot.http.put(
-      `/client/v3/rooms/${roomId}/send/m.room.message/${this.txnId++}`, eventContent)
+    const response = await this.sendMessage(roomId, eventContent)
     return response.event_id
   }
 
@@ -551,16 +564,16 @@ export class Internal {
   }
 
   async getProfile(userId: string): Promise<Profile> {
-    return await this.bot.http.get(`/client/v3/profile/${userId}`)
+    return await this.http.get(this.route(`/client/v3/profile/${userId}`))
   }
 
   async setDisplayName(userId: string, displayname: string): Promise<void> {
-    await this.bot.http.put(`/client/v3/profile/${userId}/displayname`, { displayname })
+    await this.http.put(this.route(`/client/v3/profile/${userId}/displayname`), { displayname })
   }
 
   async setAvatar(userId: string, buffer: Buffer, mimetype: string): Promise<void> {
     const uri = await this.uploadFile('avatar', buffer, mimetype)
-    await this.bot.http.put(`/client/v3/profile/${userId}/avatar_url`, { avatar_url: uri })
+    await this.http.put(this.route(`/client/v3/profile/${userId}/avatar_url`), { avatar_url: uri })
   }
 
   async createRoom(creation: RoomCreation): Promise<string> {
@@ -569,7 +582,7 @@ export class Internal {
   }
 
   async joinRoom(roomId: string, reason?: string): Promise<string> {
-    const response = await this.bot.http.post(`/client/v3/join/${roomId}`, { reason })
+    const response = await this.http.post(this.route(`/client/v3/join/${roomId}`), { reason })
     return response.room_id
   }
 
@@ -599,13 +612,15 @@ export class Internal {
   }
 
   async getJoinedRooms(): Promise<string[]> {
-    return await this.bot.http.get('/client/v3/joined_rooms')
+    const { joined_rooms } = await this.http.get(this.route('/client/v3/joined_rooms'))
+    return joined_rooms
   }
 
-  async register(username: string, asToken: string): Promise<User> {
+  async register(username: string, asToken: string, inhibitLogin?: boolean): Promise<User> {
     return await this.bot.ctx.http.post(this.bot.endpoint + '/client/v3/register', {
       type: 'm.login.application_service',
       username,
+      ...(inhibitLogin && { inhibit_login: true }),
     }, {
       headers: {
         'Authorization': `Bearer ${asToken}`,
