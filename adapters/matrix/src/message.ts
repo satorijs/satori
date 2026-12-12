@@ -1,22 +1,26 @@
-import { Context, MessageEncoder, Universal } from '@satorijs/core'
+import { MessageEncoder, Universal } from '@satorijs/core'
 import { Element } from '@satorijs/element'
 import {} from '@cordisjs/plugin-http'
 import { MatrixBot } from './bot'
 import { downloadFile } from './utils'
+import { Internal } from './types'
+import { virtualUser } from './virtual-user'
 
 export class MatrixMessageEncoder extends MessageEncoder<MatrixBot> {
   private buffer: string = ''
   private reply: Universal.Message = null
 
+  private get internal(): Internal {
+    return this.options[virtualUser] ?? this.bot.internal
+  }
+
   async sendMedia(url: string, mediaType: 'file' | 'image' | 'video' | 'audio') {
     try {
-      const session = this.bot.session(this.session)
       const { data, filename, type } = await downloadFile(this.bot.ctx.http, url)
-      const id = await this.bot.internal.sendMediaMessage(
+      const id = await this.internal.sendMediaMessage(
         this.channelId, mediaType, Buffer.from(data), this.reply?.id, type, filename,
       )
-      session.messageId = id
-      this.results.push(session.event.message)
+      this.results.push({ id })
       this.reply = null
     } catch (e) {
       this.errors.push(e)
@@ -26,15 +30,13 @@ export class MatrixMessageEncoder extends MessageEncoder<MatrixBot> {
   async flush() {
     if (!this.buffer) return
     try {
-      const session = this.bot.session(this.session)
       if (this.reply) {
         this.buffer = `> <${this.reply.user.id}> ${this.reply.content}\n\n` + this.buffer
       }
-      const id = await this.bot.internal.sendTextMessage(
+      const id = await this.internal.sendTextMessage(
         this.channelId, this.buffer, this.reply?.id,
       )
-      session.messageId = id
-      this.results.push(session.event.message)
+      this.results.push({ id })
       this.buffer = ''
       this.reply = null
     } catch (e) {
