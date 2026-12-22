@@ -48,6 +48,7 @@ export class SatoriAdapter<B extends SatoriBot = SatoriBot> extends WsClientBase
     // FIXME Do not dispatch event from outside adapters.
     let bot = this.bots.find(bot => bot.config.sn === login.sn)
     if (bot) {
+      const status = bot.status
       if (action === 'created') {
         this.ctx.logger.warn('bot already exists when login created, sn = %s, adapter = %s', login.sn, login.adapter)
       } else if (action === 'updated') {
@@ -55,6 +56,8 @@ export class SatoriAdapter<B extends SatoriBot = SatoriBot> extends WsClientBase
       } else if (action === 'removed') {
         bot.dispose()
       }
+      // The status setter already dispatched login-updated.
+      if (action === 'updated' && bot.status !== status) return
       return bot
     } else if (!action) {
       this.ctx.logger.warn('bot not found when non-login event received, sn = %s, adapter = %s', action, login.sn, login.adapter)
