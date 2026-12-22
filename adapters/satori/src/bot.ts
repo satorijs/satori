@@ -1,4 +1,4 @@
-import { Bot, camelCase, Context, Inject, JsonForm, normalize, omit, snakeCase, Universal } from '@satorijs/core'
+import { Bot, camelCase, Context, Inject, JsonForm, normalize, omit, Session, snakeCase, Universal } from '@satorijs/core'
 import { SatoriAdapter } from './ws'
 import {} from '@cordisjs/plugin-logger'
 
@@ -89,6 +89,10 @@ export class SatoriBot extends Bot<Universal.Login> {
         'satori-user-id': this.user?.id,
       },
     })
+  }
+
+  async supports(name: string, session?: Partial<Session>) {
+    return this.features.includes(name)
   }
 }
 
