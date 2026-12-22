@@ -67,7 +67,7 @@ export class SatoriBot extends Bot<Universal.Login> {
 
   constructor(ctx: Context, config: Universal.Login) {
     super(ctx, config, config.adapter)
-    Object.assign(this, omit(config, ['sn', 'adapter']))
+    this.update(config)
 
     this.defineInternalRoute('/*path', async ({ method, params, query, headers, body }) => {
       return await this._request(
@@ -77,6 +77,12 @@ export class SatoriBot extends Bot<Universal.Login> {
         headers,
       )
     })
+  }
+
+  update(login: Universal.Login) {
+    this.adapterName = login.adapter
+    Object.assign(this, omit(login, ['sn', 'adapter', 'status']))
+    this.status = login.status
   }
 
   _request(method: string, path: string, body: BodyInit | null, headers?: HeadersInit) {

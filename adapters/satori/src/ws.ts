@@ -1,4 +1,4 @@
-import { camelize, Context, Service, Time, Universal, WsClientBase, WsClientConfig } from '@satorijs/core'
+import { camelize, Context, remove, Service, Time, Universal, WsClientBase, WsClientConfig } from '@satorijs/core'
 import type { HTTP } from '@cordisjs/plugin-http'
 import {} from '@cordisjs/plugin-logger'
 import { SatoriBot } from './bot'
@@ -6,7 +6,7 @@ import z from 'schemastery'
 
 export class SatoriAdapter<B extends SatoriBot = SatoriBot> extends WsClientBase<B> {
   static schema = true as any
-  static inject = ['http']
+  static inject = ['http', 'logger', 'satori']
 
   public http: HTTP
   public bots: B[] = []
@@ -44,16 +44,24 @@ export class SatoriAdapter<B extends SatoriBot = SatoriBot> extends WsClientBase
     return this.http.ws('/v1/events')
   }
 
+  private async removeBot(bot: B) {
+    remove(this.bots, bot)
+    await bot.dispose()
+    await bot.ctx.fiber.dispose()
+  }
+
   getBot(login: Universal.Login, action?: 'created' | 'updated' | 'removed') {
     // FIXME Do not dispatch event from outside adapters.
-    let bot = this.bots.find(bot => bot.config.sn === login.sn)
+    const bot = this.bots.find(bot => bot.config.sn === login.sn)
+    if (action === 'removed') {
+      if (bot) this.removeBot(bot)
+      return
+    }
     if (bot) {
       if (action === 'created') {
         this.ctx.logger.warn('bot already exists when login created, sn = %s, adapter = %s', login.sn, login.adapter)
       } else if (action === 'updated') {
         bot.update(login)
-      } else if (action === 'removed') {
-        bot.dispose()
       }
       return bot
     } else if (!action) {
@@ -61,9 +69,13 @@ export class SatoriAdapter<B extends SatoriBot = SatoriBot> extends WsClientBase
       return
     }
 
-    bot = new SatoriBot(this.ctx, login) as B
-    bot.adapter = this
-    this.bots.push(bot)
+    // Register synchronously: the next frame may already refer to this login.
+    const fiber = this.ctx.inject(['satori', 'logger'], ctx => () => {
+      if (remove(this.bots, created) && ctx.get('satori')) return created.dispose()
+    })
+    const created = new SatoriBot(fiber.ctx, login) as B
+    created.adapter = this
+    this.bots.push(created)
   }
 
   accept(socket: WebSocket) {
@@ -95,9 +107,22 @@ export class SatoriAdapter<B extends SatoriBot = SatoriBot> extends WsClientBase
 
       if (parsed.op === Universal.Opcode.READY) {
         this.ctx.logger.debug('ready')
-        for (const login of parsed.body.logins) {
-          this.getBot(login)
+        // Login serial numbers are only meaningful within one connection.
+        const logins = parsed.body.logins.slice()
+        for (const bot of this.bots.slice()) {
+          const index = logins.findIndex(login => login.user && login.platform === bot.platform && login.user.id === bot.selfId)
+          if (index < 0) {
+            this.removeBot(bot)
+          } else {
+            const [login] = logins.splice(index, 1)
+            bot.config = login
+            bot.update(login)
+          }
         }
+        for (const login of logins) {
+          this.getBot(login, 'created')
+        }
+        this.setStatus(Universal.Status.ONLINE)
         this._metaDispose?.()
         this._metaDispose = this.ctx.satori.proxyUrls.add(...parsed.body.proxyUrls ?? [])
       }
